@@ -872,12 +872,19 @@ function initSnowEffect() {
           if (rect.width < 18 || rect.top < 56 || rect.top > height - 60) continue;
           const key = `t-${keyIdx++}`;
           const cols = Math.max(3, Math.floor(rect.width / 10));
-          let caps = ledgeCapsMap.get(key);
-          if (!caps || caps.length !== cols) {
-            caps = new Array(cols).fill(0);
-            ledgeCapsMap.set(key, caps);
+          let entry = ledgeCapsMap.get(key);
+          if (!entry || entry.caps.length !== cols) {
+            entry = { caps: new Array(cols).fill(0), icicles: new Array(cols).fill(0) };
+            ledgeCapsMap.set(key, entry);
           }
-          next.push({ left: rect.left, right: rect.right, top: rect.top + 3, width: rect.width, caps });
+          next.push({
+            left: rect.left,
+            right: rect.right,
+            top: rect.top + 3,
+            width: rect.width,
+            caps: entry.caps,
+            icicles: entry.icicles,
+          });
         }
       }
     }
@@ -889,12 +896,19 @@ function initSnowEffect() {
       if (rect.width < 40 || rect.top < 56 || rect.top > height - 60) continue;
       const key = `b-${keyIdx++}`;
       const cols = Math.max(4, Math.floor(rect.width / 10));
-      let caps = ledgeCapsMap.get(key);
-      if (!caps || caps.length !== cols) {
-        caps = new Array(cols).fill(0);
-        ledgeCapsMap.set(key, caps);
+      let entry = ledgeCapsMap.get(key);
+      if (!entry || entry.caps.length !== cols) {
+        entry = { caps: new Array(cols).fill(0), icicles: new Array(cols).fill(0) };
+        ledgeCapsMap.set(key, entry);
       }
-      next.push({ left: rect.left + 6, right: rect.right - 6, top: rect.top, width: rect.width - 12, caps });
+      next.push({
+        left: rect.left + 6,
+        right: rect.right - 6,
+        top: rect.top,
+        width: rect.width - 12,
+        caps: entry.caps,
+        icicles: entry.icicles,
+      });
     }
 
     ledges = next;
@@ -954,6 +968,8 @@ function initSnowEffect() {
   window.addEventListener('scroll', refreshLedges, { passive: true });
 
   const puffs = [];
+  const fallingIcicles = [];
+  const iceShards = [];
   const tractor = {
     x: -110,
     dir: 1, // 1 = right, -1 = left
@@ -983,7 +999,14 @@ function initSnowEffect() {
       }
     }
     if (cleared > 0) {
-      tractor.snowballRadius = Math.min(24, tractor.snowballRadius + cleared * 0.0028);
+      tractor.snowballRadius = Math.min(26, tractor.snowballRadius + cleared * 0.011);
+    }
+    // Collect fallen ice shards along the ground too
+    for (let i = iceShards.length - 1; i >= 0; i--) {
+      if (Math.abs(iceShards[i].x - bladeX) < 18) {
+        tractor.snowballRadius = Math.min(26, tractor.snowballRadius + 0.35);
+        iceShards.splice(i, 1);
+      }
     }
     if (cleared > 2 && Math.random() < 0.7) {
       puffs.push({
@@ -1292,8 +1315,121 @@ function initSnowEffect() {
           ctx.ellipse(sx, ledge.top + 1, segW * 0.72, capH, 0, Math.PI, 0);
           ctx.closePath();
           ctx.fill();
+
+          // Grow hanging icicle under thicker snowcaps
+          if (capH > 2.2) {
+            ledge.icicles[c] = Math.min(18, ledge.icicles[c] + 0.014);
+          } else {
+            ledge.icicles[c] = Math.max(0, ledge.icicles[c] - 0.02);
+          }
+
+          const icLen = ledge.icicles[c];
+          if (icLen > 1.5) {
+            ctx.fillStyle = 'rgba(195, 236, 255, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(sx - 2.3, ledge.top + 1);
+            ctx.lineTo(sx + 2.3, ledge.top + 1);
+            ctx.lineTo(sx, ledge.top + 1 + icLen);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = 'rgba(244, 250, 255, 0.92)';
+
+            // Detach and fall when icicle gets heavy
+            if (icLen >= 11 && Math.random() < 0.012) {
+              fallingIcicles.push({
+                x: sx,
+                y: ledge.top + 1,
+                len: icLen,
+                vy: 0.7,
+                angle: 0,
+                spin: (Math.random() - 0.5) * 0.05,
+              });
+              ledge.icicles[c] = 0;
+              ledge.caps[c] = Math.max(0, ledge.caps[c] - 1.5);
+            }
+          }
         }
       }
+    }
+
+    // Update & draw falling icicles; shatter on impact
+    for (let i = fallingIcicles.length - 1; i >= 0; i--) {
+      const ic = fallingIcicles[i];
+      ic.vy += 0.16;
+      ic.y += ic.vy;
+      ic.angle += ic.spin;
+
+      const col = Math.max(0, Math.min(pile.length - 1, Math.floor(ic.x / step)));
+      const groundY = height - pile[col];
+      if (ic.y + ic.len >= groundY) {
+        // Shatter into little ice shards on the ground
+        const shardCount = 5 + Math.floor(Math.random() * 3);
+        for (let s = 0; s < shardCount; s++) {
+          iceShards.push({
+            x: ic.x + (Math.random() - 0.5) * 6,
+            y: groundY - 2,
+            vx: (Math.random() - 0.5) * 2.8,
+            vy: -(1.2 + Math.random() * 2.2),
+            size: 2 + Math.random() * 2.4,
+            angle: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 0.25,
+            settled: false,
+            life: 600,
+          });
+        }
+        fallingIcicles.splice(i, 1);
+        continue;
+      }
+
+      ctx.save();
+      ctx.translate(ic.x, ic.y + ic.len * 0.5);
+      ctx.rotate(ic.angle);
+      ctx.fillStyle = 'rgba(205, 240, 255, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(-2.3, -ic.len * 0.5);
+      ctx.lineTo(2.3, -ic.len * 0.5);
+      ctx.lineTo(0, ic.len * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Update & draw shattered ice shards on the ground (collected by tractor)
+    for (let i = iceShards.length - 1; i >= 0; i--) {
+      const sh = iceShards[i];
+      if (!sh.settled) {
+        sh.vy += 0.18;
+        sh.x += sh.vx;
+        sh.y += sh.vy;
+        sh.angle += sh.spin;
+        const col = Math.max(0, Math.min(pile.length - 1, Math.floor(sh.x / step)));
+        const groundY = height - pile[col];
+        if (sh.y >= groundY - 1) {
+          sh.y = groundY - 1;
+          sh.settled = true;
+        }
+      } else {
+        sh.life--;
+        const col = Math.max(0, Math.min(pile.length - 1, Math.floor(sh.x / step)));
+        sh.y = height - pile[col] - 1;
+        if (sh.life <= 0) {
+          iceShards.splice(i, 1);
+          continue;
+        }
+      }
+
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.angle);
+      ctx.fillStyle = 'rgba(190, 236, 255, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(-sh.size, 0);
+      ctx.lineTo(0, -sh.size * 0.65);
+      ctx.lineTo(sh.size, 0);
+      ctx.lineTo(0, sh.size * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
     if (frame % 4 === 0) smoothPile();
