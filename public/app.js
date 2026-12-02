@@ -926,16 +926,26 @@ function initSnowEffect() {
 
   const puffs = [];
   const tractor = {
-    x: 20,
+    x: -110,
     dir: 1, // 1 = right, -1 = left
-    speed: 1.35,
+    speed: 1.4,
     wheelAngle: 0,
-    waitFrames: 0,
+    active: false,
+    cooldown: 360, // ~6s initial wait so snow builds up first
+    snowballRadius: 4,
+    snowballAngle: 0,
   };
 
+  function getAvgPile() {
+    if (pile.length === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < pile.length; i++) sum += pile[i];
+    return sum / pile.length;
+  }
+
   function clearSnowAt(bladeX) {
-    const startCol = Math.max(0, Math.floor((bladeX - 10) / step));
-    const endCol = Math.min(pile.length - 1, Math.ceil((bladeX + 10) / step));
+    const startCol = Math.max(0, Math.floor((bladeX - 12) / step));
+    const endCol = Math.min(pile.length - 1, Math.ceil((bladeX + 12) / step));
     let cleared = 0;
     for (let c = startCol; c <= endCol; c++) {
       if (pile[c] > 2) {
@@ -943,10 +953,13 @@ function initSnowEffect() {
         pile[c] = 2;
       }
     }
+    if (cleared > 0) {
+      tractor.snowballRadius = Math.min(24, tractor.snowballRadius + cleared * 0.045);
+    }
     if (cleared > 2 && Math.random() < 0.7) {
       puffs.push({
-        x: bladeX + tractor.dir * 4,
-        y: height - 6,
+        x: bladeX + tractor.dir * 8,
+        y: height - 8,
         vx: tractor.dir * (0.9 + Math.random() * 1.4),
         vy: -(1.3 + Math.random() * 1.6),
         r: 1.6 + Math.random() * 2,
@@ -956,118 +969,207 @@ function initSnowEffect() {
     }
   }
 
+  function drawRollingSnowball(x, y, radius, angle) {
+    if (radius <= 2) return;
+    ctx.save();
+    ctx.translate(x, y - radius + 2);
+    ctx.rotate(angle);
+
+    const ballGrad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, radius * 0.15, 0, 0, radius);
+    ballGrad.addColorStop(0, '#ffffff');
+    ballGrad.addColorStop(0.7, '#eef6fb');
+    ballGrad.addColorStop(1, '#c8dce8');
+
+    ctx.fillStyle = ballGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle snow swirl lines so rotation is visible
+    ctx.strokeStyle = 'rgba(180, 208, 224, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.58, 0.2, 1.8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.35, 2.5, 4.4);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawSantaTractor(x, y, dir, wheelAngle) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(dir, 1);
 
-    // Subtle warm headlight glow
-    const beam = ctx.createLinearGradient(22, -16, 72, -6);
-    beam.addColorStop(0, 'rgba(244, 201, 93, 0.34)');
+    // Warm headlight glow
+    const beam = ctx.createLinearGradient(28, -18, 95, -4);
+    beam.addColorStop(0, 'rgba(244, 201, 93, 0.38)');
     beam.addColorStop(1, 'rgba(244, 201, 93, 0)');
     ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(22, -18);
-    ctx.lineTo(74, -26);
-    ctx.lineTo(74, 0);
-    ctx.lineTo(22, -12);
+    ctx.moveTo(28, -20);
+    ctx.lineTo(95, -30);
+    ctx.lineTo(95, 0);
+    ctx.lineTo(28, -13);
     ctx.closePath();
     ctx.fill();
 
-    // Exhaust chimney pipe
-    ctx.fillStyle = '#363d3b';
-    ctx.fillRect(10, -34, 4, 14);
-    ctx.fillRect(8, -36, 8, 3);
+    // Chrome exhaust stack
+    ctx.fillStyle = '#adb5bd';
+    ctx.fillRect(14, -40, 4.5, 16);
+    ctx.fillStyle = '#6c757d';
+    ctx.fillRect(12.5, -42, 7.5, 3);
 
-    // Tractor cab frame
-    ctx.strokeStyle = '#1f2421';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-18, -20);
-    ctx.lineTo(-18, -42);
-    ctx.lineTo(2, -42);
-    ctx.lineTo(6, -22);
-    ctx.stroke();
+    // Cozy glass cab background
+    ctx.fillStyle = 'rgba(255, 243, 205, 0.22)';
+    roundRectPath(-24, -47, 29, 25, 4);
+    ctx.fill();
 
-    // Santa Claus sitting in tractor
+    // Santa Claus inside cab
     ctx.fillStyle = '#e63946';
-    roundRectPath(-15, -31, 14, 13, 4);
+    roundRectPath(-20, -34, 15, 14, 4);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-15, -22, 14, 3);
+    ctx.fillRect(-20, -24, 15, 3);
+    // Head + rosy cheek
     ctx.fillStyle = '#ffd1b3';
     ctx.beginPath();
-    ctx.arc(-8, -34, 5.2, 0, Math.PI * 2);
+    ctx.arc(-11, -37, 5.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = 'rgba(230, 57, 70, 0.45)';
+    ctx.beginPath();
+    ctx.arc(-8.5, -36.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Fluffy beard
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(-6.5, -32, 4.2, 0, Math.PI);
+    ctx.arc(-9.5, -34.5, 4.6, 0, Math.PI);
     ctx.fill();
+    // Santa Hat
     ctx.fillStyle = '#e63946';
     ctx.beginPath();
-    ctx.moveTo(-13, -37);
-    ctx.lineTo(-3, -37);
-    ctx.lineTo(-10, -45);
+    ctx.moveTo(-16.5, -40);
+    ctx.lineTo(-5.5, -40);
+    ctx.lineTo(-13, -49);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-13.5, -38.5, 11, 2.6);
+    ctx.fillRect(-17, -41.5, 12, 2.8);
     ctx.beginPath();
-    ctx.arc(-11, -45, 2.2, 0, Math.PI * 2);
+    ctx.arc(-14, -49, 2.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Main red tractor body & hood
+    // Steering wheel
+    ctx.strokeStyle = '#1f2421';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-3, -24);
+    ctx.lineTo(-6, -30);
+    ctx.moveTo(-9, -31.5);
+    ctx.lineTo(-3, -28.5);
+    ctx.stroke();
+
+    // Cab frame & festive red roof with gold beacon
+    ctx.strokeStyle = '#2b2d42';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-24, -22);
+    ctx.lineTo(-24, -47);
+    ctx.lineTo(2, -47);
+    ctx.lineTo(6, -24);
+    ctx.stroke();
+
+    ctx.fillStyle = '#c1121f';
+    roundRectPath(-26, -50, 31, 4.5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#f4c95d';
+    ctx.beginPath();
+    ctx.arc(-10, -52, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Main tractor chassis & curved engine hood
     ctx.fillStyle = '#d62839';
-    roundRectPath(-22, -22, 44, 13, 4);
+    roundRectPath(-27, -24, 55, 15, 5);
     ctx.fill();
-    ctx.fillStyle = '#b01d2b';
-    ctx.fillRect(4, -22, 18, 6);
-
-    // Gold stripe & headlight
-    ctx.fillStyle = '#f4c95d';
-    ctx.fillRect(-18, -16, 36, 2.5);
-    ctx.beginPath();
-    ctx.arc(22, -16, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#e63946';
+    roundRectPath(4, -26, 24, 12, 4);
     ctx.fill();
 
-    // Front snowplow blade
+    // Engine grille vents & gold trim
+    ctx.fillStyle = '#f4c95d';
+    ctx.fillRect(-22, -17, 46, 2.5);
+    ctx.fillStyle = '#2b2d42';
+    for (let g = 0; g < 3; g++) {
+      ctx.fillRect(10 + g * 4.5, -23, 2, 5);
+    }
+
+    // Bright headlight
+    ctx.fillStyle = '#ffe699';
+    ctx.beginPath();
+    ctx.arc(28, -18, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Detailed curved snowplow blade
     ctx.fillStyle = '#f4c95d';
     ctx.beginPath();
-    ctx.moveTo(24, -14);
-    ctx.quadraticCurveTo(36, -8, 33, 0);
-    ctx.lineTo(25, 0);
-    ctx.quadraticCurveTo(28, -7, 21, -12);
+    ctx.moveTo(31, -18);
+    ctx.quadraticCurveTo(44, -10, 40, 0);
+    ctx.lineTo(31, 0);
+    ctx.quadraticCurveTo(35, -9, 27, -15);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#c9931f';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#b58316';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Plow mount arm
+    ctx.strokeStyle = '#495057';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(22, -10);
+    ctx.lineTo(33, -7);
     ctx.stroke();
 
     function drawWheel(wx, wy, r) {
       ctx.save();
       ctx.translate(wx, wy);
       ctx.rotate(wheelAngle);
+
+      // Tire + tread notches
       ctx.fillStyle = '#1b1f1e';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#343a40';
+      ctx.lineWidth = 2;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * (r - 1.5), Math.sin(ang) * (r - 1.5));
+        ctx.lineTo(Math.cos(ang) * (r + 1), Math.sin(ang) * (r + 1));
+        ctx.stroke();
+      }
+
+      // Gold rim & spokes
       ctx.fillStyle = '#f4c95d';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#1b1f1e';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.45, 0);
-      ctx.lineTo(r * 0.45, 0);
-      ctx.moveTo(0, -r * 0.45);
-      ctx.lineTo(0, r * 0.45);
+      ctx.moveTo(-r * 0.46, 0);
+      ctx.lineTo(r * 0.46, 0);
+      ctx.moveTo(0, -r * 0.46);
+      ctx.lineTo(0, r * 0.46);
       ctx.stroke();
       ctx.restore();
     }
 
-    drawWheel(-12, -8, 9.5);
-    drawWheel(14, -6, 6.5);
+    drawWheel(-15, -10, 11);
+    drawWheel(16, -7, 7.5);
 
     ctx.restore();
   }
@@ -1163,32 +1265,41 @@ function initSnowEffect() {
     if (frame % 4 === 0) smoothPile();
     frame++;
 
-    // Move Santa's tractor (waits briefly at edges so snow builds up, then clears)
-    if (tractor.waitFrames > 0) {
-      tractor.waitFrames--;
+    // Move Santa's tractor only when snow builds up (not nonstop)
+    if (!tractor.active) {
+      if (tractor.cooldown > 0) tractor.cooldown--;
+      if (tractor.cooldown === 0 && getAvgPile() >= 18) {
+        tractor.active = true;
+        tractor.snowballRadius = 4;
+        tractor.x = tractor.dir === 1 ? -90 : width + 90;
+      }
     } else {
       tractor.x += tractor.speed * tractor.dir;
       tractor.wheelAngle += 0.08 * tractor.dir;
-      if (tractor.dir === 1 && tractor.x > width + 80) {
-        tractor.dir = -1;
-        tractor.waitFrames = 220;
-      } else if (tractor.dir === -1 && tractor.x < -80) {
-        tractor.dir = 1;
-        tractor.waitFrames = 220;
-      }
-      const bladeX = tractor.x + tractor.dir * 32;
+      tractor.snowballAngle += 0.06 * tractor.dir;
+
+      const bladeX = tractor.x + tractor.dir * 38;
       clearSnowAt(bladeX);
 
       if (frame % 14 === 0) {
         puffs.push({
-          x: tractor.x + tractor.dir * 12,
-          y: height - 38,
+          x: tractor.x + tractor.dir * 14,
+          y: height - 44,
           vx: -tractor.dir * 0.35 + (Math.random() - 0.5) * 0.3,
           vy: -0.7 - Math.random() * 0.4,
           r: 2.5 + Math.random() * 2,
           life: 1,
           type: 'smoke',
         });
+      }
+
+      if (
+        (tractor.dir === 1 && tractor.x > width + 110) ||
+        (tractor.dir === -1 && tractor.x < -110)
+      ) {
+        tractor.active = false;
+        tractor.dir = tractor.dir === 1 ? -1 : 1;
+        tractor.cooldown = 780;
       }
     }
 
@@ -1207,8 +1318,10 @@ function initSnowEffect() {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Draw Santa tractor on the bottom edge
-    if (tractor.waitFrames === 0) {
+    // Draw Santa tractor + big rolling snowball in front of the plow
+    if (tractor.active) {
+      const ballX = tractor.x + tractor.dir * (40 + tractor.snowballRadius * 0.85);
+      drawRollingSnowball(ballX, height, tractor.snowballRadius, tractor.snowballAngle);
       drawSantaTractor(tractor.x, height, tractor.dir, tractor.wheelAngle);
     }
 
