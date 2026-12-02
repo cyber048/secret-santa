@@ -999,12 +999,12 @@ function initSnowEffect() {
       }
     }
     if (cleared > 0) {
-      tractor.snowballRadius = Math.min(26, tractor.snowballRadius + cleared * 0.011);
+      tractor.snowballRadius = Math.min(36, tractor.snowballRadius + cleared * 0.025);
     }
     // Collect fallen ice shards along the ground too
     for (let i = iceShards.length - 1; i >= 0; i--) {
       if (Math.abs(iceShards[i].x - bladeX) < 18) {
-        tractor.snowballRadius = Math.min(26, tractor.snowballRadius + 0.35);
+        tractor.snowballRadius = Math.min(36, tractor.snowballRadius + 0.75);
         iceShards.splice(i, 1);
       }
     }
