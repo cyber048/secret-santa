@@ -831,9 +831,45 @@ function initSnowEffect() {
   let height = 0;
   const step = 4;
   let pile = [];
-  const maxPile = 42;
+  const maxPile = 52;
   const flakes = [];
-  const flakeCount = 75;
+  const flakeCount = 135;
+
+  // Snow caps on top of headings, cards, and buttons
+  const ledgeMap = new WeakMap();
+  let ledges = [];
+
+  function roundRectPath(x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function refreshLedges() {
+    const els = document.querySelectorAll('.hero h1, .card, .btn-primary, .btn-gold');
+    const next = [];
+    for (const el of els) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.top < 56 || rect.top > height - 60) continue;
+      let caps = ledgeMap.get(el);
+      const cols = Math.max(4, Math.floor(rect.width / 8));
+      if (!caps || caps.length !== cols) {
+        caps = new Array(cols).fill(0);
+        ledgeMap.set(el, caps);
+      }
+      next.push({ el, left: rect.left, right: rect.right, top: rect.top, width: rect.width, caps });
+    }
+    ledges = next;
+  }
 
   function resize() {
     width = window.innerWidth;
@@ -842,27 +878,30 @@ function initSnowEffect() {
     canvas.height = height;
     const cols = Math.ceil(width / step) + 1;
     const prev = pile;
-    pile = new Array(cols).fill(0);
+    pile = new Array(cols).fill(8);
     for (let i = 0; i < Math.min(cols, prev.length); i++) {
       pile[i] = prev[i];
     }
+    refreshLedges();
   }
 
-  function spawnFlake(randomY = false) {
+  function spawnFlake(randomY = false, custom = null) {
+    if (custom) return custom;
     return {
       x: Math.random() * width,
       y: randomY ? Math.random() * height : -10 - Math.random() * 40,
-      r: 1.2 + Math.random() * 2.4,
-      vy: 0.4 + Math.random() * 0.75,
-      swayAmp: 0.25 + Math.random() * 0.45,
+      r: 1.4 + Math.random() * 2.3,
+      vy: 0.75 + Math.random() * 0.55,
+      swayAmp: 0.25 + Math.random() * 0.4,
       swayPhase: Math.random() * Math.PI * 2,
-      alpha: 0.45 + Math.random() * 0.45,
+      alpha: 0.5 + Math.random() * 0.45,
+      fromLedge: false,
     };
   }
 
   function depositSnow(x, r) {
     const col = Math.max(0, Math.min(pile.length - 1, Math.floor(x / step)));
-    const amount = r * 0.35;
+    const amount = r * 0.85;
     for (let offset = -3; offset <= 3; offset++) {
       const idx = col + offset;
       if (idx >= 0 && idx < pile.length) {
@@ -874,7 +913,7 @@ function initSnowEffect() {
 
   function smoothPile() {
     for (let i = 1; i < pile.length - 1; i++) {
-      pile[i] = pile[i] * 0.85 + ((pile[i - 1] + pile[i + 1]) / 2) * 0.15;
+      pile[i] = pile[i] * 0.84 + ((pile[i - 1] + pile[i + 1]) / 2) * 0.16;
     }
   }
 
@@ -883,13 +922,15 @@ function initSnowEffect() {
     flakes.push(spawnFlake(true));
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('scroll', refreshLedges, { passive: true });
 
   const puffs = [];
   const tractor = {
-    x: -90,
+    x: 20,
     dir: 1, // 1 = right, -1 = left
     speed: 1.35,
     wheelAngle: 0,
+    waitFrames: 0,
   };
 
   function clearSnowAt(bladeX) {
@@ -897,18 +938,18 @@ function initSnowEffect() {
     const endCol = Math.min(pile.length - 1, Math.ceil((bladeX + 10) / step));
     let cleared = 0;
     for (let c = startCol; c <= endCol; c++) {
-      if (pile[c] > 1.5) {
-        cleared += pile[c] - 1.5;
-        pile[c] = 1.5;
+      if (pile[c] > 2) {
+        cleared += pile[c] - 2;
+        pile[c] = 2;
       }
     }
-    if (cleared > 2 && Math.random() < 0.65) {
+    if (cleared > 2 && Math.random() < 0.7) {
       puffs.push({
         x: bladeX + tractor.dir * 4,
         y: height - 6,
-        vx: tractor.dir * (0.8 + Math.random() * 1.4),
-        vy: -(1.2 + Math.random() * 1.6),
-        r: 1.5 + Math.random() * 2,
+        vx: tractor.dir * (0.9 + Math.random() * 1.4),
+        vy: -(1.3 + Math.random() * 1.6),
+        r: 1.6 + Math.random() * 2,
         life: 1,
         type: 'snow',
       });
@@ -922,7 +963,7 @@ function initSnowEffect() {
 
     // Subtle warm headlight glow
     const beam = ctx.createLinearGradient(22, -16, 72, -6);
-    beam.addColorStop(0, 'rgba(244, 201, 93, 0.32)');
+    beam.addColorStop(0, 'rgba(244, 201, 93, 0.34)');
     beam.addColorStop(1, 'rgba(244, 201, 93, 0)');
     ctx.fillStyle = beam;
     ctx.beginPath();
@@ -949,25 +990,19 @@ function initSnowEffect() {
     ctx.stroke();
 
     // Santa Claus sitting in tractor
-    // Body (red coat)
     ctx.fillStyle = '#e63946';
-    ctx.beginPath();
-    ctx.roundRect(-15, -31, 14, 13, 4);
+    roundRectPath(-15, -31, 14, 13, 4);
     ctx.fill();
-    // White fur trim
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-15, -22, 14, 3);
-    // Head
     ctx.fillStyle = '#ffd1b3';
     ctx.beginPath();
     ctx.arc(-8, -34, 5.2, 0, Math.PI * 2);
     ctx.fill();
-    // Beard
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(-6.5, -32, 4.2, 0, Math.PI);
     ctx.fill();
-    // Santa Hat
     ctx.fillStyle = '#e63946';
     ctx.beginPath();
     ctx.moveTo(-13, -37);
@@ -983,8 +1018,7 @@ function initSnowEffect() {
 
     // Main red tractor body & hood
     ctx.fillStyle = '#d62839';
-    ctx.beginPath();
-    ctx.roundRect(-22, -22, 44, 13, 4);
+    roundRectPath(-22, -22, 44, 13, 4);
     ctx.fill();
     ctx.fillStyle = '#b01d2b';
     ctx.fillRect(4, -22, 18, 6);
@@ -1009,7 +1043,6 @@ function initSnowEffect() {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Rear big wheel
     function drawWheel(wx, wy, r) {
       ctx.save();
       ctx.translate(wx, wy);
@@ -1042,6 +1075,7 @@ function initSnowEffect() {
   let frame = 0;
   function tick() {
     ctx.clearRect(0, 0, width, height);
+    if (frame % 25 === 0) refreshLedges();
 
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
@@ -1051,6 +1085,24 @@ function initSnowEffect() {
 
       if (f.x < -10) f.x = width + 10;
       if (f.x > width + 10) f.x = -10;
+
+      // Check landing on UI element tops (letters, cards, buttons)
+      let landedOnLedge = false;
+      if (!f.fromLedge) {
+        for (let l = 0; l < ledges.length; l++) {
+          const ledge = ledges[l];
+          if (f.x >= ledge.left + 6 && f.x <= ledge.right - 6 && Math.abs(f.y - ledge.top) < 2.2) {
+            const idx = Math.max(0, Math.min(ledge.caps.length - 1, Math.floor(((f.x - ledge.left) / ledge.width) * ledge.caps.length)));
+            ledge.caps[idx] = Math.min(8, ledge.caps[idx] + f.r * 0.75);
+            if (idx > 0) ledge.caps[idx - 1] = Math.min(8, ledge.caps[idx - 1] + f.r * 0.35);
+            if (idx < ledge.caps.length - 1) ledge.caps[idx + 1] = Math.min(8, ledge.caps[idx + 1] + f.r * 0.35);
+            flakes[i] = spawnFlake(false);
+            landedOnLedge = true;
+            break;
+          }
+        }
+      }
+      if (landedOnLedge) continue;
 
       const col = Math.max(0, Math.min(pile.length - 1, Math.floor(f.x / step)));
       const groundY = height - pile[col];
@@ -1067,31 +1119,77 @@ function initSnowEffect() {
       ctx.fill();
     }
 
+    // Draw & slowly shed snow caps on top of elements
+    for (let l = 0; l < ledges.length; l++) {
+      const ledge = ledges[l];
+      const segW = ledge.width / ledge.caps.length;
+      let hasSnow = false;
+      for (let c = 0; c < ledge.caps.length; c++) {
+        if (ledge.caps[c] > 0.25) {
+          hasSnow = true;
+          // Gradually melt/shed off by itself
+          ledge.caps[c] = Math.max(0, ledge.caps[c] - 0.006);
+          if (ledge.caps[c] > 2.5 && Math.random() < 0.002 && flakes.length < 180) {
+            ledge.caps[c] -= 1.2;
+            flakes.push(
+              spawnFlake(false, {
+                x: ledge.left + c * segW + segW * 0.5,
+                y: ledge.top + 3,
+                r: 1.5 + Math.random() * 1.4,
+                vy: 0.75 + Math.random() * 0.5,
+                swayAmp: 0.25,
+                swayPhase: Math.random() * Math.PI * 2,
+                alpha: 0.75,
+                fromLedge: true,
+              })
+            );
+          }
+        }
+      }
+      if (hasSnow) {
+        ctx.beginPath();
+        ctx.moveTo(ledge.left + 8, ledge.top + 1);
+        for (let c = 0; c < ledge.caps.length; c++) {
+          const sx = ledge.left + (c + 0.5) * segW;
+          ctx.lineTo(sx, ledge.top + 1 - ledge.caps[c]);
+        }
+        ctx.lineTo(ledge.right - 8, ledge.top + 1);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(244, 250, 255, 0.9)';
+        ctx.fill();
+      }
+    }
+
     if (frame % 4 === 0) smoothPile();
     frame++;
 
-    // Move Santa's tractor and clear snow
-    tractor.x += tractor.speed * tractor.dir;
-    tractor.wheelAngle += 0.08 * tractor.dir;
-    if (tractor.dir === 1 && tractor.x > width + 80) {
-      tractor.dir = -1;
-    } else if (tractor.dir === -1 && tractor.x < -80) {
-      tractor.dir = 1;
-    }
+    // Move Santa's tractor (waits briefly at edges so snow builds up, then clears)
+    if (tractor.waitFrames > 0) {
+      tractor.waitFrames--;
+    } else {
+      tractor.x += tractor.speed * tractor.dir;
+      tractor.wheelAngle += 0.08 * tractor.dir;
+      if (tractor.dir === 1 && tractor.x > width + 80) {
+        tractor.dir = -1;
+        tractor.waitFrames = 220;
+      } else if (tractor.dir === -1 && tractor.x < -80) {
+        tractor.dir = 1;
+        tractor.waitFrames = 220;
+      }
+      const bladeX = tractor.x + tractor.dir * 32;
+      clearSnowAt(bladeX);
 
-    const bladeX = tractor.x + tractor.dir * 32;
-    clearSnowAt(bladeX);
-
-    if (frame % 14 === 0) {
-      puffs.push({
-        x: tractor.x + tractor.dir * 12,
-        y: height - 38,
-        vx: -tractor.dir * 0.35 + (Math.random() - 0.5) * 0.3,
-        vy: -0.7 - Math.random() * 0.4,
-        r: 2.5 + Math.random() * 2,
-        life: 1,
-        type: 'smoke',
-      });
+      if (frame % 14 === 0) {
+        puffs.push({
+          x: tractor.x + tractor.dir * 12,
+          y: height - 38,
+          vx: -tractor.dir * 0.35 + (Math.random() - 0.5) * 0.3,
+          vy: -0.7 - Math.random() * 0.4,
+          r: 2.5 + Math.random() * 2,
+          life: 1,
+          type: 'smoke',
+        });
+      }
     }
 
     // Draw accumulated snow along the bottom edge
@@ -1110,7 +1208,9 @@ function initSnowEffect() {
     ctx.fill();
 
     // Draw Santa tractor on the bottom edge
-    drawSantaTractor(tractor.x, height, tractor.dir, tractor.wheelAngle);
+    if (tractor.waitFrames === 0) {
+      drawSantaTractor(tractor.x, height, tractor.dir, tractor.wheelAngle);
+    }
 
     // Draw snow spray & exhaust puffs
     for (let i = puffs.length - 1; i >= 0; i--) {
