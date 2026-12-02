@@ -835,8 +835,8 @@ function initSnowEffect() {
   const flakes = [];
   const flakeCount = 135;
 
-  // Snow caps on top of headings, cards, and buttons
-  const ledgeMap = new WeakMap();
+  // Snow caps on top of letters/headings and buttons
+  const ledgeCapsMap = new Map();
   let ledges = [];
 
   function roundRectPath(x, y, w, h, r) {
@@ -855,19 +855,48 @@ function initSnowEffect() {
   }
 
   function refreshLedges() {
-    const els = document.querySelectorAll('.hero h1, .card, .btn-primary, .btn-gold');
     const next = [];
-    for (const el of els) {
+    let keyIdx = 0;
+
+    // Exact line boxes of actual text/letters
+    const textParents = document.querySelectorAll('.hero h1, .card-title');
+    for (const el of textParents) {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.textContent || !node.textContent.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = range.getClientRects();
+        for (const rect of rects) {
+          if (rect.width < 18 || rect.top < 56 || rect.top > height - 60) continue;
+          const key = `t-${keyIdx++}`;
+          const cols = Math.max(3, Math.floor(rect.width / 10));
+          let caps = ledgeCapsMap.get(key);
+          if (!caps || caps.length !== cols) {
+            caps = new Array(cols).fill(0);
+            ledgeCapsMap.set(key, caps);
+          }
+          next.push({ left: rect.left, right: rect.right, top: rect.top + 3, width: rect.width, caps });
+        }
+      }
+    }
+
+    // Buttons
+    const btns = document.querySelectorAll('.btn-primary, .btn-gold');
+    for (const el of btns) {
       const rect = el.getBoundingClientRect();
       if (rect.width < 40 || rect.top < 56 || rect.top > height - 60) continue;
-      let caps = ledgeMap.get(el);
-      const cols = Math.max(4, Math.floor(rect.width / 8));
+      const key = `b-${keyIdx++}`;
+      const cols = Math.max(4, Math.floor(rect.width / 10));
+      let caps = ledgeCapsMap.get(key);
       if (!caps || caps.length !== cols) {
         caps = new Array(cols).fill(0);
-        ledgeMap.set(el, caps);
+        ledgeCapsMap.set(key, caps);
       }
-      next.push({ el, left: rect.left, right: rect.right, top: rect.top, width: rect.width, caps });
+      next.push({ left: rect.left + 6, right: rect.right - 6, top: rect.top, width: rect.width - 12, caps });
     }
+
     ledges = next;
   }
 
@@ -954,7 +983,7 @@ function initSnowEffect() {
       }
     }
     if (cleared > 0) {
-      tractor.snowballRadius = Math.min(24, tractor.snowballRadius + cleared * 0.045);
+      tractor.snowballRadius = Math.min(24, tractor.snowballRadius + cleared * 0.0028);
     }
     if (cleared > 2 && Math.random() < 0.7) {
       puffs.push({
@@ -1089,39 +1118,44 @@ function initSnowEffect() {
     ctx.arc(-10, -52, 2.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Main tractor chassis & curved engine hood
+    // Main tractor chassis & sleek rounded red nose
     ctx.fillStyle = '#d62839';
-    roundRectPath(-27, -24, 55, 15, 5);
+    roundRectPath(-27, -23, 46, 14, 5);
     ctx.fill();
-    ctx.fillStyle = '#e63946';
-    roundRectPath(4, -26, 24, 12, 4);
+    ctx.fillStyle = '#ef233c';
+    ctx.beginPath();
+    ctx.moveTo(4, -25);
+    ctx.quadraticCurveTo(25, -26, 28, -16);
+    ctx.quadraticCurveTo(28, -10, 18, -10);
+    ctx.lineTo(4, -10);
+    ctx.closePath();
     ctx.fill();
 
     // Engine grille vents & gold trim
     ctx.fillStyle = '#f4c95d';
-    ctx.fillRect(-22, -17, 46, 2.5);
-    ctx.fillStyle = '#2b2d42';
+    ctx.fillRect(-22, -16.5, 42, 2.2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     for (let g = 0; g < 3; g++) {
-      ctx.fillRect(10 + g * 4.5, -23, 2, 5);
+      ctx.fillRect(9 + g * 4.5, -21, 2, 4.5);
     }
 
     // Bright headlight
     ctx.fillStyle = '#ffe699';
     ctx.beginPath();
-    ctx.arc(28, -18, 3.2, 0, Math.PI * 2);
+    ctx.arc(27, -17, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Detailed curved snowplow blade
-    ctx.fillStyle = '#f4c95d';
+    // Sleek curved silver & gold snowplow blade
+    ctx.fillStyle = '#f1f5f9';
     ctx.beginPath();
-    ctx.moveTo(31, -18);
-    ctx.quadraticCurveTo(44, -10, 40, 0);
+    ctx.moveTo(31, -19);
+    ctx.quadraticCurveTo(43, -10, 39, 0);
     ctx.lineTo(31, 0);
-    ctx.quadraticCurveTo(35, -9, 27, -15);
+    ctx.quadraticCurveTo(34, -9, 27, -15);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#b58316';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#f4c95d';
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     // Plow mount arm
@@ -1249,16 +1283,16 @@ function initSnowEffect() {
         }
       }
       if (hasSnow) {
-        ctx.beginPath();
-        ctx.moveTo(ledge.left + 8, ledge.top + 1);
+        ctx.fillStyle = 'rgba(244, 250, 255, 0.92)';
         for (let c = 0; c < ledge.caps.length; c++) {
+          const capH = ledge.caps[c];
+          if (capH <= 0.3) continue;
           const sx = ledge.left + (c + 0.5) * segW;
-          ctx.lineTo(sx, ledge.top + 1 - ledge.caps[c]);
+          ctx.beginPath();
+          ctx.ellipse(sx, ledge.top + 1, segW * 0.72, capH, 0, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.lineTo(ledge.right - 8, ledge.top + 1);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(244, 250, 255, 0.9)';
-        ctx.fill();
       }
     }
 
